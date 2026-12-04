@@ -2,13 +2,19 @@ name: Native smoke
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  native:
+  smoke:
+    name: ${{ matrix.suite }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [native, full, geodome-consumer]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,4 +34,16 @@ jobs:
           awk '/^SwapTotal:/ {exit ($2 != 0)}' /proc/meminfo
           echo HOSTED_PREPARATION=PASS
       - name: Native fail-closed smoke
+        if: matrix.suite == 'native'
         run: python3 -B smoke.py
+      - name: Install CPU PyTorch into disposable environment
+        if: matrix.suite == 'full'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/hexaflake-venv"
+          "$RUNNER_TEMP/hexaflake-venv/bin/python" -m pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+      - name: Full fail-closed smoke
+        if: matrix.suite == 'full'
+        run: '"$RUNNER_TEMP/hexaflake-venv/bin/python" -B smoke.py --full'
+      - name: Geodome pinned consumer replay
+        if: matrix.suite == 'geodome-consumer'
+        run: python3 -I -B Geodome/run.py
